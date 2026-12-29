@@ -14,7 +14,11 @@
 python model_finder.py
 ```
 
-Example output (RTX/Radeon card with 24 GB, 32 GB RAM):
+Real run on a Windows PC with an AMD Radeon RX 7900 XTX (24 GB) and 32 GB RAM:
+
+![model_finder output](docs/screenshot.png)
+
+Text version:
 
 ```
 GPU : AMD Radeon RX 7900 XTX  ->  24.0 GB
