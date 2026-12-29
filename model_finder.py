@@ -57,20 +57,25 @@ def gpu_vram_gb():
     if platform.system() == "Darwin":  # Apple silicon shares RAM with the GPU; ~70% is usable
         return ram_gb() * 0.70, "Apple unified memory (70% of RAM)"
     if platform.system() == "Windows":
-        # Win32_VideoController caps at 4 GB, so read the 64-bit value from the registry instead.
-        ps = (r"Get-ItemProperty 'HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*' "
-              r"-ErrorAction SilentlyContinue | Where-Object { $_.'HardwareInformation.qwMemorySize' } | "
-              r"ForEach-Object { \"$($_.DriverDesc)|$($_.'HardwareInformation.qwMemorySize')\" }")
-        out = run(["powershell", "-NoProfile", "-Command", ps])
+        # Win32_VideoController caps at 4 GB, so read the 64-bit value the driver stores in the registry.
+        key = r"HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*"
+        ps = ("Get-ItemProperty -Path '" + key + "' -ErrorAction SilentlyContinue | ForEach-Object { "
+              "$m = $_.'HardwareInformation.qwMemorySize'; "
+              "if (-not $m) { $m = $_.'HardwareInformation.MemorySize'; if ($m -is [byte[]]) { $m = [BitConverter]::ToUInt32($m, 0) } }; "
+              "if ($m) { [string]$_.DriverDesc + '|' + [string]$m } }")
         best = (0, "")
-        for line in out.splitlines():
-            if "|" in line:
-                name, size = line.rsplit("|", 1)
-                try:
-                    if int(size) > best[0]: best = (int(size), name.strip())
-                except ValueError:
-                    pass
-        if best[0]: return best[0] / GB, best[1]
+        for line in run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps]).splitlines():
+            name, sep, size = line.strip().rpartition("|")
+            if sep and size.isdigit() and int(size) > best[0]:
+                best = (int(size), name.strip())
+        if not best[0]:  # fallback: reports at most 4 GB, but better than nothing
+            out = run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                       "Get-CimInstance Win32_VideoController | ForEach-Object { [string]$_.Name + '|' + [string]$_.AdapterRAM }"])
+            for line in out.splitlines():
+                name, sep, size = line.strip().rpartition("|")
+                if sep and size.isdigit() and int(size) > best[0]:
+                    best = (int(size), name.strip() + " (may be under-reported; use --vram)")
+        if best[0] >= 1 * GB: return best[0] / GB, best[1]
     return 0.0, "no dedicated GPU found"
 
 def ram_gb():
@@ -171,6 +176,8 @@ def main():
     ram = a.ram or ram_gb()
     disk = free_disk_gb(os.path.expanduser("~"))
     print(f"GPU : {gpu}  ->  {vram:.1f} GB")
+    if vram < 4 and not a.vram:
+        print("      (If you do have a graphics card, rerun with --vram <GB>, e.g. --vram 24)")
     print(f"RAM : {ram:.1f} GB    free disk: {disk:.0f} GB")
 
     if vram >= 4:
