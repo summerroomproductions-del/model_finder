@@ -34,17 +34,17 @@ Text version:
 
 ```
 GPU : AMD Radeon RX 7900 XTX  ->  24.0 GB
-RAM : 32.0 GB    free disk: 410 GB
+RAM : 31.1 GB    free disk: 115 GB
 Budget for the model file: 20.5 GB (fully on the GPU)
 
-Searching Hugging Face for GGUF repos (most downloaded) ...
- #  model                                    quant     size       dl  trust
- 1  bartowski/TheDrummer_Artemis-31B-v1.2-GGUF   Q5_K_S   20.5G  5684366  known
- 2  unsloth/Qwen3.8-27B-GGUF                     Q6_K     20.5G  8110344  known
- 3  unsloth/gemma-4-26B-A4B-it-GGUF              Q5_K_M   19.7G  4716994  known
+Searching Hugging Face for GGUF repos (popular chat models that suit this computer) ...
+ #  model                                                      quant     size       dl  trust
+ 1  unsloth/Qwen3.6-35B-A3B-MTP-GGUF                           Q4_K_S   19.9G  3073125  known
+ 2  unsloth/Qwen3.6-35B-A3B-GGUF                               Q4_K_S   19.5G  2399537  known
+ 3  bartowski/TheDrummer_Artemis-31B-v1.2-GGUF                 Q5_K_S   20.5G  6673459  known
  ...
 To install one with Ollama (copy the line you want):
- 1  ollama pull hf.co/bartowski/TheDrummer_Artemis-31B-v1.2-GGUF:Q5_K_S
+ 1  ollama pull hf.co/unsloth/Qwen3.6-35B-A3B-MTP-GGUF:Q4_K_S
 ```
 
 ## Options
