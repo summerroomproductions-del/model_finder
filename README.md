@@ -63,8 +63,9 @@ To install one with Ollama (copy the line you want):
 
 1. **GPU memory** is read with `nvidia-smi` (NVIDIA), `rocm-smi` (AMD on Linux), the Windows registry (any card on Windows, including AMD and Intel), or as ~70% of unified memory on Apple silicon Macs.
 2. The **budget** is GPU memory minus headroom, so the model and its working memory stay on the GPU and run fast. With no usable GPU it falls back to half your RAM (it works, but slowly).
-3. For each repo it adds up the real file sizes (including split files), picks the **highest quality quantization** that fits (Q8 → Q6 → Q5 → Q4 → ...), and skips listings whose size doesn't match their label.
-4. Results are ranked by trusted uploader, then model size (bigger is usually smarter), then quantization quality, then downloads.
+3. By default it searches popular **chat models of a size that suits your budget**, and leaves out speech, image and helper models. With `--search` or `--uncensored` it checks the most downloaded matches of any size.
+4. For each repo it adds up the real file sizes (including split files), picks the **highest quality quantization** that fits (Q8 → Q6 → Q5 → Q4 → ...), and skips listings whose size doesn't match their label.
+5. Results are ranked by trusted uploader, then model size (bigger is usually smarter), then quantization quality, then downloads.
 
 **Quantization in one line:** Q8 is nearly full quality, Q4_K_M is the usual sweet spot, below Q3 quality drops noticeably.
 

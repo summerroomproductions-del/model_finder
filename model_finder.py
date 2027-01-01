@@ -5,7 +5,8 @@ on Hugging Face that this computer can run comfortably.
 
 What it does (and nothing else):
   1. Reads your GPU memory (NVIDIA, AMD, Apple, or Windows registry), system RAM and free disk.
-  2. Searches the public Hugging Face API for popular GGUF repos (or a topic you choose).
+  2. Searches the public Hugging Face API for popular chat models of a size that suits
+     your machine (or a topic you choose).
   3. For each repo, picks the largest quantization that fits your GPU with headroom.
   4. Prints a ranked list plus the exact `ollama pull` command for each pick.
 
@@ -19,7 +20,7 @@ Usage:
   python model_finder.py --uncensored       # abliterated / uncensored models only
   python model_finder.py --json picks.json
 """
-import argparse, json, os, platform, re, shutil, subprocess, sys, urllib.parse, urllib.request
+import argparse, json, math, os, platform, re, shutil, subprocess, sys, urllib.parse, urllib.request
 
 HF = "https://huggingface.co/api"
 # Uploaders with a long public track record of GGUF conversions or abliterations.
@@ -31,6 +32,9 @@ GB = 1024 ** 3
 # Rough GB per billion parameters for each quant, used to catch mislabeled or partial listings.
 GB_PER_B = {"Q8_0": 1.0, "Q6_K": 0.78, "Q5_K_M": 0.68, "Q5_K_S": 0.65, "Q4_K_M": 0.57, "Q4_K_S": 0.54,
             "IQ4_XS": 0.51, "Q3_K_M": 0.46, "IQ3_M": 0.43, "Q3_K_S": 0.41, "IQ3_XXS": 0.36, "Q2_K": 0.35}
+
+# Hugging Face task labels a chat model can carry (None = the uploader didn't set one).
+CHAT_TAGS = {None, "text-generation", "image-text-to-text", "any-to-any"}
 
 
 # ---------- hardware ----------
@@ -108,12 +112,30 @@ def hf_get(path, params=None):
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read())
 
-def search_repos(terms, limit):
+def size_range(budget_gb):
+    """Parameter counts (billions) worth checking: from comfortable at Q8 up to a tight fit at Q4.
+    Whole numbers, because Hugging Face's size filter misreads values like 8200M."""
+    return max(1, int(0.4 * budget_gb / GB_PER_B["Q8_0"])), math.ceil(budget_gb / GB_PER_B["Q4_K_S"])
+
+def is_chat(m):
+    """True for models you can talk to; leaves out speech, image, video, encoder and draft (speed-up) models."""
+    if {"draft-model", "speculative-decoding"} & set(m.get("tags") or []):
+        return False
+    return bool((m.get("gguf") or {}).get("chat_template")) and m.get("pipeline_tag") in CHAT_TAGS
+
+def search_repos(terms, limit, budget_gb):
     seen, repos = set(), []
     for t in terms:
-        q = {"filter": "gguf", "sort": "downloads", "direction": -1, "limit": limit}
-        if t: q["search"] = t
-        for m in hf_get("models", q):
+        q = {"filter": "gguf", "sort": "downloads", "direction": -1, "limit": limit,
+             "expand[]": ["downloads", "likes", "pipeline_tag", "tags", "gguf"]}
+        if t:
+            q["search"] = t
+            found = hf_get("models", q)
+        else:  # no search word: popular chat models that suit this machine (fetch extra, some get filtered out)
+            lo, hi = size_range(budget_gb)
+            q.update(limit=limit * 3, num_parameters=f"min:{lo}B,max:{hi}B")
+            found = [m for m in hf_get("models", q) if is_chat(m)][:limit]
+        for m in found:
             if m["id"] not in seen:
                 seen.add(m["id"]); repos.append(m)
     return repos
@@ -128,20 +150,20 @@ def gguf_files(repo_id):
     groups = {}  # file stem -> [quant, bytes, shards_seen, shards_expected]
     for it in items:
         p = it.get("path", "")
-        if not p.lower().endswith(".gguf") or any(k in p.lower() for k in ("mmproj", "mtp", "draft", "imatrix")):
+        if not p.lower().endswith(".gguf") or any(k in p.lower() for k in ("mmproj", "mtp", "draft", "dflash", "imatrix")):
             continue
         name = p.split("/")[-1]
         q = next((q for q in QUANTS if re.search(rf"[-_.]{q}([-_.]|$)", name, re.I)), None)
-        if not q:
-            continue
         m = re.search(r"-(\d{5})-of-(\d{5})\.gguf$", name, re.I)
         stem = name[:m.start()] if m else name
         g = groups.setdefault(stem, [q, 0, 0, int(m.group(2)) if m else 1])
         g[1] += (it.get("lfs") or {}).get("size", it.get("size", 0)); g[2] += 1
-    sizes = {}
+    sizes, biggest = {}, max((g[1] for g in groups.values()), default=0)
     for q, b, seen, need in groups.values():
-        if seen != need or b == 0:
-            continue                                  # incomplete listing: skip rather than guess
+        if not q or seen != need or b == 0:
+            continue                                  # unknown quant or incomplete listing: skip rather than guess
+        if b < 0.05 * biggest:
+            continue                                  # a patch or helper file, not the model (even Q2 is ~9% of F32)
         if q not in sizes or b < sizes[q][0]:
             sizes[q] = (b, need > 1)                  # several variants: keep the smallest
     return sizes
@@ -163,7 +185,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--vram", type=float, help="GPU memory in GB (skip auto-detect)")
     ap.add_argument("--ram", type=float, help="system RAM in GB (skip auto-detect)")
-    ap.add_argument("--search", action="append", help="search term (repeatable). Default: the most downloaded GGUF models")
+    ap.add_argument("--search", action="append", help="search term (repeatable). Default: popular chat models sized for this computer")
     ap.add_argument("--uncensored", action="store_true", help="look only at abliterated / uncensored models")
     ap.add_argument("--per-term", type=int, default=40, help="repos to check per search (default 40)")
     ap.add_argument("--top", type=int, default=10, help="how many picks to show (default 10)")
@@ -190,9 +212,9 @@ def main():
         sys.exit("Not enough memory or disk for a useful model.")
 
     terms = a.search or (["abliterated", "uncensored"] if a.uncensored else [None])
-    label = ", ".join(t for t in terms if t) or "most downloaded"
+    label = ", ".join(t for t in terms if t) or "popular chat models that suit this computer"
     print(f"Searching Hugging Face for GGUF repos ({label}) ...")
-    repos = search_repos(terms, a.per_term)
+    repos = search_repos(terms, a.per_term, budget)
     if a.known_only:
         repos = [r for r in repos if r["id"].split("/")[0] in KNOWN]
 
@@ -203,8 +225,11 @@ def main():
         q, gb, split = pick(sizes, budget)
         if not q:
             continue
-        pb = params_b(r["id"])
-        if pb and not (0.6 <= gb / (pb * GB_PER_B[q]) <= 1.6):  # size doesn't match the label: skip it
+        named, actual = params_b(r["id"]), (r.get("gguf") or {}).get("total", 0) / 1e9
+        pb = named or round(actual, 1) or None
+        # Skip it if the file size matches neither the name nor the parameter count Hugging Face reports.
+        sizes_b = [b for b in (named, actual) if b]
+        if sizes_b and not any(0.6 <= gb / (b * GB_PER_B[q]) <= 1.6 for b in sizes_b):
             continue
         picks.append({"repo": r["id"], "quant": q, "file_gb": round(gb, 1), "params_b": pb,
                       "downloads": r.get("downloads", 0), "likes": r.get("likes", 0),
