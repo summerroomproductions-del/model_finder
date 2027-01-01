@@ -10,9 +10,21 @@
 
 ## Quick start
 
+Download this repo (**Code → Download ZIP**) and unzip it, then open a terminal in that folder and run:
+
+**Windows**
+
 ```
 python model_finder.py
 ```
+
+**macOS and Linux**
+
+```
+python3 model_finder.py
+```
+
+On a Mac, you can also open Terminal, type `python3` and a space, drag `model_finder.py` into the window, and press Return. If macOS offers to install the command line developer tools, accept: that is where its `python3` comes from.
 
 Real run on a Windows PC with an AMD Radeon RX 7900 XTX (24 GB) and 32 GB RAM:
 
